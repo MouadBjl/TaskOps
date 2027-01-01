@@ -60,6 +60,7 @@ pipeline {
                 sh 'test -f docker-compose.yml'
                 sh 'test -f verify.sh'
                 sh 'test -f smoke.mjs'
+                sh 'test -f sonar-project.properties'
             }
         }
 
@@ -77,10 +78,57 @@ pipeline {
 
             steps {
 
+                sh 'test -s coverage.info'
+
                 archiveArtifacts(
                     artifacts: 'coverage.info',
                     fingerprint: true
                 )
+            }
+        }
+
+        stage('SonarQube Analysis') {
+
+            steps {
+
+                echo 'Starting SonarQube analysis'
+
+                script {
+
+                    def scannerHome = tool 'Scanner'
+
+                    withSonarQubeEnv('Sonar') {
+
+                        sh """
+                            "${scannerHome}/bin/sonar-scanner"
+                        """
+                    }
+                }
+            }
+        }
+
+        stage('Quality Gate') {
+
+            steps {
+
+                echo 'Waiting for SonarQube Quality Gate'
+
+                timeout(time: 10, unit: 'MINUTES') {
+
+                    script {
+
+                        def qualityGate = waitForQualityGate()
+
+                        echo "Quality Gate status: ${qualityGate.status}"
+
+                        if (qualityGate.status != 'OK') {
+
+                            error "Quality Gate failed: ${qualityGate.status}"
+                        }
+
+                        echo 'Quality Gate passed successfully!'
+                    }
+                }
             }
         }
     }
@@ -99,6 +147,11 @@ pipeline {
         failure {
 
             echo 'TaskOps CI pipeline failed!'
+        }
+
+        aborted {
+
+            echo 'Pipeline aborted or timeout reached.'
         }
 
         always {
