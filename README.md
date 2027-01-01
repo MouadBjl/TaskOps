@@ -9,11 +9,11 @@ TaskOps permet à une équipe de saisir les tâches d’un sprint, de les affich
 
 > Navigateur → Nginx (8088 sur l’hôte) → API Node.js (3000) → CouchDB (5984) → volume data
 
-| Service | Responsabilité | Fichiers |
-|---|---|---|
-| web | Sert la page et transmet les requêtes /api/ | web/Dockerfile, default.conf, ui.js |
-| api | Valide les titres et traite les requêtes HTTP | api/Dockerfile, server.mjs |
-| db | Conserve chaque tâche dans un document JSON | docker-compose.yml, single.ini |
+| Service | Responsabilité                                | Fichiers                            |
+| ------- | --------------------------------------------- | ----------------------------------- |
+| web     | Sert la page et transmet les requêtes /api/   | web/Dockerfile, default.conf, ui.js |
+| api     | Valide les titres et traite les requêtes HTTP | api/Dockerfile, server.mjs          |
+| db      | Conserve chaque tâche dans un document JSON   | docker-compose.yml, single.ini      |
 
 Compose crée deux réseaux. Le réseau front relie web à api. Le réseau storage relie api à db. Nginx résout le nom api par le DNS Docker. Seul le port web est publié sur la boucle locale. Le navigateur utilise la même origine pour l’interface et les données.
 
@@ -191,17 +191,30 @@ git rev-parse origin/main
 
 ## Preuves à joindre après exécution
 
-| Capture | Ce qu’elle démontre |
-|---|---|
-| GitHub Actions et PR | Tests automatiques et règle de fusion |
-| Dependabot et historique du webhook | Surveillance et événement push livré |
-| Jenkins et artefacts | Étapes, SHA et archive téléchargeable |
-| SonarQube | Mesures, couverture et décision qualité |
-| Ansible et docker compose ps | Hôte ciblé et services démarrés |
-| Interface, santé et Slack | Version publiée et notification finale |
+| Capture                             | Ce qu’elle démontre                     |
+| ----------------------------------- | --------------------------------------- |
+| GitHub Actions et PR                | Tests automatiques et règle de fusion   |
+| Dependabot et historique du webhook | Surveillance et événement push livré    |
+| Jenkins et artefacts                | Étapes, SHA et archive téléchargeable   |
+| SonarQube                           | Mesures, couverture et décision qualité |
+| Ansible et docker compose ps        | Hôte ciblé et services démarrés         |
+| Interface, santé et Slack           | Version publiée et notification finale  |
 
 **Démonstration d’échec.** Sur une branche de test, remplacer le statut attendu 201 par 200 dans le test de création. Pousser la branche et observer l’échec d’Actions. Corriger le test avant fusion. Cela démontre le rôle du contrôle obligatoire sans modifier le serveur.
 
 **Diagnostic.** Si Jenkins attend la qualité, consulter les livraisons du webhook SonarQube. Si SSH échoue, contrôler l’inventaire, la clé et sudo. Sur la cible, consulter les journaux depuis le dossier de la version concernée avec `sudo docker compose -p taskops logs --tail 50`. Masquer les secrets avant toute capture.
 
 **État de vérification à la remise.** Les 10 tests HTTP isolés ont réussi sous Node 24. La syntaxe JavaScript et Bash et la lecture YAML ont été vérifiées. La pile Docker, les services externes et le déploiement restent à valider sur l’infrastructure du laboratoire. Aucune capture de réussite distante n’est simulée.
+
+## Automated CI/CD Pipeline
+
+Every push to the main branch triggers the Jenkins pipeline
+through a secured GitHub webhook.
+
+The pipeline includes:
+
+- Automated testing and Docker integration
+- SonarQube analysis and Quality Gate
+- Docker image archiving
+- Automated deployment with Ansible
+- Slack notifications
