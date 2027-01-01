@@ -1,0 +1,111 @@
+pipeline {
+
+    agent {
+        label 'taskops'
+    }
+
+    options {
+        skipDefaultCheckout(true)
+
+        disableConcurrentBuilds()
+
+        timeout(time: 30, unit: 'MINUTES')
+
+        buildDiscarder(
+            logRotator(numToKeepStr: '5')
+        )
+    }
+
+    environment {
+        TASKOPS_DIND = 'true'
+    }
+
+    stages {
+
+        stage('Checkout GitHub') {
+
+            steps {
+
+                echo 'Retrieving TaskOps source code'
+
+                deleteDir()
+
+                checkout scm
+
+                script {
+                    env.VERSION = sh(
+                        script: 'git rev-parse HEAD',
+                        returnStdout: true
+                    ).trim()
+                }
+
+                echo "Commit: ${env.VERSION}"
+
+                sh 'git log -1 --oneline'
+            }
+        }
+
+        stage('Environment Check') {
+
+            steps {
+
+                echo 'Checking build environment'
+
+                sh 'node --version'
+                sh 'git --version'
+                sh 'docker version'
+                sh 'docker compose version'
+
+                sh 'test -f single.ini'
+                sh 'test -f docker-compose.yml'
+                sh 'test -f verify.sh'
+                sh 'test -f smoke.mjs'
+            }
+        }
+
+        stage('Tests, Docker Build and Integration') {
+
+            steps {
+
+                echo 'Starting continuous integration'
+
+                sh 'bash verify.sh'
+            }
+        }
+
+        stage('Archive Test Coverage') {
+
+            steps {
+
+                archiveArtifacts(
+                    artifacts: 'coverage.info',
+                    fingerprint: true
+                )
+            }
+        }
+    }
+
+    post {
+
+        success {
+
+            echo 'TaskOps CI pipeline completed successfully!'
+
+            echo "Build number: ${env.BUILD_NUMBER}"
+
+            echo "Commit: ${env.VERSION}"
+        }
+
+        failure {
+
+            echo 'TaskOps CI pipeline failed!'
+        }
+
+        always {
+
+            echo 'Cleaning Jenkins workspace'
+
+            deleteDir()
+        }
+    }
+}
