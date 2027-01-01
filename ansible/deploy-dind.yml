@@ -1,0 +1,82 @@
+---
+- name: Déployer TaskOps dans le moteur Docker de Jenkins
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    root: /home/jenkins/agent/taskops-demo
+    source: "{{ playbook_dir }}/../release"
+    revision: "{{ lookup('ansible.builtin.file', source + '/VERSION') | trim }}"
+    dest: "{{ root }}/{{ revision }}"
+  tasks:
+    - name: Confirmer la cible et la version Jenkins
+      ansible.builtin.assert:
+        that:
+          - revision is match('^[0-9a-f]{40}$')
+          - revision == lookup('env', 'VERSION')
+          - lookup('env', 'DOCKER_HOST') == 'tcp://docker:2376'
+          - lookup('env', 'DOCKER_TLS_VERIFY') == '1'
+
+    - name: Créer le dossier persistant hors du workspace éphémère
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        mode: '0700'
+      loop:
+        - "{{ root }}"
+        - "{{ dest }}"
+
+    - name: Créer un secret de démo une seule fois
+      ansible.builtin.shell: |
+        set -eu
+        umask 077
+        password=$(openssl rand -hex 24)
+        printf 'DB_PASSWORD=%s\n' "$password" > database.env
+      args:
+        chdir: "{{ root }}"
+        creates: "{{ root }}/database.env"
+      no_log: true
+
+    - name: Copier les configurations archivées
+      ansible.builtin.copy:
+        src: "{{ source }}/{{ item }}"
+        dest: "{{ dest }}/{{ item }}"
+        mode: '0644'
+      loop: [docker-compose.yml, single.ini]
+
+    - name: Définir la version et le port de la démo
+      ansible.builtin.copy:
+        dest: "{{ dest }}/.env"
+        mode: '0600'
+        content: |
+          VERSION={{ revision }}
+          PORT=19088
+
+    - name: Charger les deux images archivées
+      ansible.builtin.command:
+        argv: [docker, image, load, -i, "{{ source }}/images-{{ revision }}.tar.gz"]
+
+    - name: Démarrer une pile indépendante du projet de test
+      ansible.builtin.command: >-
+        docker compose --env-file ../database.env --env-file .env
+        -p taskopsdemo up -d --no-build --wait --wait-timeout 180
+      args:
+        chdir: "{{ dest }}"
+      environment:
+        PORT: '19088'
+        VERSION: "{{ revision }}"
+
+    - name: Vérifier la version réellement servie par Nginx dans DinD
+      ansible.builtin.command: docker exec taskopsdemo-web-1 wget -qO- http://127.0.0.1/api/health
+      changed_when: false
+      register: health
+      retries: 5
+      delay: 3
+      until: health.rc == 0
+
+    - name: Comparer la réponse au commit attendu
+      ansible.builtin.assert:
+        that:
+          - (health.stdout | from_json).status == 'ok'
+          - (health.stdout | from_json).version == revision
+        success_msg: "TaskOps déployé et vérifié pour {{ revision }}"
