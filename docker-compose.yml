@@ -1,0 +1,61 @@
+services:
+  db:
+    image: couchdb:3
+    restart: unless-stopped
+    environment:
+      COUCHDB_USER: admin
+      COUCHDB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD requis}
+    volumes:
+      - data:/opt/couchdb/data
+      - ./single.ini:/tmp/single.ini:ro
+    # L'entrée officielle ajuste les permissions sous /opt/couchdb.
+    command:
+      - sh
+      - -ec
+      - |
+        cp /tmp/single.ini /opt/couchdb/etc/local.d/10-single.ini
+        exec /docker-entrypoint.sh couchdb
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "--max-time", "3", "http://127.0.0.1:5984/_up"]
+      interval: 5s
+      timeout: 4s
+      start_period: 15s
+      retries: 12
+    networks: [storage]
+  api:
+    image: taskops-api:${VERSION:-local}
+    build: ./api
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD requis}
+      VERSION: ${VERSION:-local}
+    networks: [storage,front]
+    healthcheck:
+      test: ["CMD","node","-e","fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1))"]
+      interval: 5s
+      timeout: 5s
+      start_period: 10s
+      retries: 12
+  web:
+    image: taskops-web:${VERSION:-local}
+    build: ./web
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    ports: ["127.0.0.1:${PORT:-8088}:80"]
+    networks: [front]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/ && wget -q -O /dev/null http://127.0.0.1/api/health"]
+      interval: 10s
+      timeout: 6s
+      start_period: 10s
+      retries: 5
+networks:
+  storage:
+  front:
+volumes:
+  data:
