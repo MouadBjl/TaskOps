@@ -184,6 +184,27 @@ pipeline {
                 }
             }
         }
+
+        stage('Archive Docker Images') {
+            steps {
+                sh 'bash ansible/package.sh'
+                archiveArtifacts artifacts: 'release/*', fingerprint: true
+            }
+        }
+
+        stage('Deploy with Ansible') {
+            steps {
+                sh '''
+                    set -eu
+                    cd release
+                    sha256sum -c SHA256SUMS
+                    cd ..
+                    ansible-playbook -i localhost, -c local ansible/deploy-dind.yml --syntax-check
+                    ansible-playbook -i localhost, -c local ansible/deploy-dind.yml
+                '''
+            }
+        }
+
     }
 
     // ==========================================
