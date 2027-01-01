@@ -1,18 +1,27 @@
 name: CI
+
 on: [push, pull_request]
+
 permissions:
   contents: read
+
 jobs:
   validation:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout source code
+        uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
         with:
           node-version: 24
-      - run: bash verify.sh
+
+      - name: Run automated tests and Docker integration
+        run: bash verify.sh
         env:
           VERSION: ${{ github.sha }}
