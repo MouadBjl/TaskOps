@@ -18,32 +18,65 @@ pipeline {
 
     environment {
         TASKOPS_DIND = 'true'
+        SLACK_CHANNEL = '#jenkins-notifications'
     }
 
     stages {
+
+        // ==========================================
+        // STAGE 1 : Checkout GitHub
+        // ==========================================
 
         stage('Checkout GitHub') {
 
             steps {
 
+                slackSend(
+                    channel: env.SLACK_CHANNEL,
+                    color: '#3498DB',
+                    botUser: true,
+                    failOnError: false,
+                    message: """
+🚀 *TASKOPS — BUILD STARTED*
+
+*Project:* ${env.JOB_NAME}
+*Build:* #${env.BUILD_NUMBER}
+*Status:* IN PROGRESS
+
+<${env.BUILD_URL}|View Jenkins Build>
+"""
+                )
+
                 echo 'Retrieving TaskOps source code'
 
                 deleteDir()
 
-                checkout scm
-
                 script {
+
+                    def gitInfo = checkout scm
+
+                    env.GIT_BRANCH_NAME =
+                        gitInfo.GIT_BRANCH?.replaceFirst('^origin/', '') ?: 'Unknown'
+
                     env.VERSION = sh(
                         script: 'git rev-parse HEAD',
                         returnStdout: true
                     ).trim()
+
+                    env.SHORT_COMMIT = env.VERSION.take(7)
                 }
+
+                echo "Branch: ${env.GIT_BRANCH_NAME}"
 
                 echo "Commit: ${env.VERSION}"
 
                 sh 'git log -1 --oneline'
             }
         }
+
+        // ==========================================
+        // STAGE 2 : Environment Check
+        // ==========================================
 
         stage('Environment Check') {
 
@@ -64,6 +97,10 @@ pipeline {
             }
         }
 
+        // ==========================================
+        // STAGE 3 : Tests and Docker Integration
+        // ==========================================
+
         stage('Tests, Docker Build and Integration') {
 
             steps {
@@ -74,9 +111,15 @@ pipeline {
             }
         }
 
+        // ==========================================
+        // STAGE 4 : Archive Coverage
+        // ==========================================
+
         stage('Archive Test Coverage') {
 
             steps {
+
+                echo 'Archiving code coverage report'
 
                 sh 'test -s coverage.info'
 
@@ -86,6 +129,10 @@ pipeline {
                 )
             }
         }
+
+        // ==========================================
+        // STAGE 5 : SonarQube Analysis
+        // ==========================================
 
         stage('SonarQube Analysis') {
 
@@ -107,6 +154,10 @@ pipeline {
             }
         }
 
+        // ==========================================
+        // STAGE 6 : Quality Gate
+        // ==========================================
+
         stage('Quality Gate') {
 
             steps {
@@ -118,6 +169,8 @@ pipeline {
                     script {
 
                         def qualityGate = waitForQualityGate()
+
+                        env.QUALITY_GATE_STATUS = qualityGate.status
 
                         echo "Quality Gate status: ${qualityGate.status}"
 
@@ -133,28 +186,85 @@ pipeline {
         }
     }
 
+    // ==========================================
+    // POST ACTIONS : Slack Notifications
+    // ==========================================
+
     post {
 
         success {
 
             echo 'TaskOps CI pipeline completed successfully!'
 
-            echo "Build number: ${env.BUILD_NUMBER}"
+            slackSend(
+                channel: env.SLACK_CHANNEL,
+                color: 'good',
+                botUser: true,
+                failOnError: false,
+                message: """
+✅ *TASKOPS — BUILD SUCCESS*
 
-            echo "Commit: ${env.VERSION}"
+*Project:* ${env.JOB_NAME}
+*Build:* #${env.BUILD_NUMBER}
+*Branch:* ${env.GIT_BRANCH_NAME ?: 'Unknown'}
+*Commit:* ${env.SHORT_COMMIT ?: 'Unknown'}
+*Quality Gate:* ${env.QUALITY_GATE_STATUS ?: 'NOT AVAILABLE'}
+*Duration:* ${currentBuild.durationString}
+
+<${env.BUILD_URL}|View Jenkins Build>
+"""
+            )
         }
 
         failure {
 
             echo 'TaskOps CI pipeline failed!'
+
+            slackSend(
+                channel: env.SLACK_CHANNEL,
+                color: 'danger',
+                botUser: true,
+                failOnError: false,
+                message: """
+❌ *TASKOPS — BUILD FAILED*
+
+*Project:* ${env.JOB_NAME}
+*Build:* #${env.BUILD_NUMBER}
+*Branch:* ${env.GIT_BRANCH_NAME ?: 'Unknown'}
+*Commit:* ${env.SHORT_COMMIT ?: 'Unknown'}
+*Quality Gate:* ${env.QUALITY_GATE_STATUS ?: 'NOT AVAILABLE'}
+*Duration:* ${currentBuild.durationString}
+
+⚠️ Please check the pipeline logs.
+
+<${env.BUILD_URL}console|View Console Output>
+"""
+            )
         }
 
         aborted {
 
             echo 'Pipeline aborted or timeout reached.'
+
+            slackSend(
+                channel: env.SLACK_CHANNEL,
+                color: 'warning',
+                botUser: true,
+                failOnError: false,
+                message: """
+🟠 *TASKOPS — BUILD ABORTED*
+
+*Project:* ${env.JOB_NAME}
+*Build:* #${env.BUILD_NUMBER}
+*Branch:* ${env.GIT_BRANCH_NAME ?: 'Unknown'}
+*Duration:* ${currentBuild.durationString}
+
+<${env.BUILD_URL}|View Jenkins Build>
+"""
+            )
         }
 
-        always {
+        cleanup {
 
             echo 'Cleaning Jenkins workspace'
 
