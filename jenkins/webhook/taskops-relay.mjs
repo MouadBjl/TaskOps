@@ -4,7 +4,7 @@ import {createHmac,timingSafeEqual} from 'node:crypto'
 import {pathToFileURL} from 'node:url'
 
 const route = '/github-webhook/'
-const branch = 'refs/heads/feature/jenkins'
+const branch = 'refs/heads/main'
 const limit = 2 * 1024 * 1024
 
 export function relay(secret, forward = fetch) {
